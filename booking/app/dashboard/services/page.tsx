@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { servicesApi } from '@/lib/api'
 import { Loader, AlertCircle, Edit, Trash2, Plus } from 'lucide-react'
 import { useBusinessId } from '@/hooks/useBusinessId'
@@ -38,6 +39,19 @@ interface BusinessHours {
 
 const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
+// true when viewport >= 1024px (Tailwind `lg`)
+function useIsDesktop() {
+  const [isDesktop, setIsDesktop] = useState(false)
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)')
+    const update = () => setIsDesktop(mq.matches)
+    update()
+    mq.addEventListener('change', update)
+    return () => mq.removeEventListener('change', update)
+  }, [])
+  return isDesktop
+}
+
 export default function ServicesPage() {
   const router = useRouter()
   const { businessId, loading: fetchingBusinessId, error: businessIdError } = useBusinessId()
@@ -53,8 +67,9 @@ export default function ServicesPage() {
   const [capacity, setCapacity] = useState('1')
   const [isServiceActive, setIsServiceActive] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const isDesktop = useIsDesktop()
   const { usage: subscriptionUsage, refetch: refetchUsage } = useSubscriptionUsage(businessId)
-
 
   useEffect(() => {
     if (businessId) {
@@ -106,7 +121,6 @@ export default function ServicesPage() {
     }
   }
 
-
   const handleEditClick = (service: Service) => {
     setEditingServiceId(service.id)
     setName(service.name)
@@ -116,6 +130,7 @@ export default function ServicesPage() {
     setDescription(service.description || '')
     setCapacity(String(service.capacity))
     setIsServiceActive(service.isActive)
+    if (!isDesktop) setIsDialogOpen(true) // popup only on mobile
   }
 
   const resetServiceForm = () => {
@@ -127,23 +142,28 @@ export default function ServicesPage() {
     setDescription('')
     setCapacity('1')
     setIsServiceActive(true)
+    setIsDialogOpen(false) // closes the popup after save/cancel
+  }
+
+  const handleAddClick = () => {
+    resetServiceForm()
+    setIsDialogOpen(true)
   }
 
   const handleDeleteService = async (id: string) => {
-  if (!confirm('Are you sure you want to delete this service?')) return
-  try {
-    await servicesApi.delete(id)
-    await Promise.all([loadServices(), refetchUsage()])
-  } catch (err) {
-    setError('Failed to delete service')
+    if (!confirm('Are you sure you want to delete this service?')) return
+    try {
+      await servicesApi.delete(id)
+      await Promise.all([loadServices(), refetchUsage()])
+    } catch (err) {
+      setError('Failed to delete service')
+    }
   }
-}
 
   const createService = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!businessId || isSubmitting) return
     try {
-
       setIsSubmitting(true)
 
       const offerPriceNumber = offerPrice ? Number(offerPrice) : null
@@ -173,6 +193,85 @@ export default function ServicesPage() {
     }
   }
 
+  // Shared form used by both the desktop card and the mobile popup
+  const renderServiceForm = (idPrefix: string) => (
+    <form onSubmit={createService} className="space-y-4">
+      <Input
+        placeholder="Service name"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        required
+      />
+
+      <Input
+        type="number"
+        placeholder="Price"
+        value={price}
+        onChange={(e) => setPrice(e.target.value)}
+        step="0.01"
+        required
+      />
+
+      <Input
+        type="number"
+        placeholder="Offer Price (optional)"
+        value={offerPrice}
+        onChange={(e) => setOfferPrice(e.target.value)}
+        step="0.01"
+      />
+
+      <Input
+        type="number"
+        placeholder="Duration (minutes)"
+        value={duration}
+        onChange={(e) => setDuration(e.target.value)}
+        required
+      />
+
+      {/* <Input
+        type="number"
+        placeholder="Capacity"
+        value={capacity}
+        onChange={(e) => setCapacity(e.target.value)}
+      /> */}
+
+      <Textarea
+        placeholder="Description"
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+      />
+
+      <div className="flex items-center gap-2">
+        <Checkbox
+          id={`${idPrefix}-active`}
+          checked={isServiceActive}
+          onCheckedChange={(checked) => setIsServiceActive(checked as boolean)}
+        />
+        <Label htmlFor={`${idPrefix}-active`} className="font-normal cursor-pointer">
+          Active
+        </Label>
+      </div>
+
+      <Button
+        type="submit"
+        disabled={isSubmitting}
+        className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
+      >
+        {editingServiceId ? 'Update Service' : 'Add Service'}
+      </Button>
+
+      {editingServiceId && (
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full"
+          onClick={resetServiceForm}
+        >
+          Cancel
+        </Button>
+      )}
+    </form>
+  )
 
   if (loading || fetchingBusinessId) {
     return (
@@ -218,7 +317,7 @@ export default function ServicesPage() {
             { label: 'Services & Hours' },
           ]}
         />
-         {/* Services Usage Card */}
+        {/* Services Usage Card */}
         {subscriptionUsage && (
           <Card className="mb-8 bg-gradient-to-br from-green-50 to-green-50/50 border-green-200">
             <CardHeader className="pb-3">
@@ -238,7 +337,6 @@ export default function ServicesPage() {
           </Card>
         )}
 
-
         {error && (
           <div className="mb-6 p-4 bg-destructive/10 border border-destructive/20 rounded-lg flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" />
@@ -246,93 +344,25 @@ export default function ServicesPage() {
           </div>
         )}
 
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-foreground">Services & Hours</h1>
-          <p className="text-muted-foreground">Manage your services and business hours</p>
+        <div className="mb-8 flex items-start justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold text-foreground">Services & Hours</h1>
+            <p className="text-muted-foreground">Manage your services and business hours</p>
+          </div>
+          {/* Mobile only: opens the add popup */}
+          <Button className="lg:hidden" onClick={handleAddClick}>
+            <Plus className="w-4 h-4 mr-1" /> Add
+          </Button>
         </div>
-
 
         {/* Services Section */}
         <div className="grid gap-6 lg:grid-cols-3 mb-8">
-          {/* Service Form */}
-          <Card>
+          {/* Service Form (desktop only, unchanged) */}
+          <Card className="hidden lg:block">
             <CardHeader>
               <CardTitle>{editingServiceId ? 'Edit Service' : 'Add Service'}</CardTitle>
             </CardHeader>
-            <CardContent>
-              <form onSubmit={createService} className="space-y-4">
-                <Input
-                  placeholder="Service name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                />
-
-                <Input
-                  type="number"
-                  placeholder="Price"
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                  step="0.01"
-                  required
-                />
-
-                <Input
-                  type="number"
-                  placeholder="Offer Price (optional)"
-                  value={offerPrice}
-                  onChange={(e) => setOfferPrice(e.target.value)}
-                  step="0.01"
-                />
-
-                <Input
-                  type="number"
-                  placeholder="Duration (minutes)"
-                  value={duration}
-                  onChange={(e) => setDuration(e.target.value)}
-                  required
-                />
-
-                {/* <Input
-                  type="number"
-                  placeholder="Capacity"
-                  value={capacity}
-                  onChange={(e) => setCapacity(e.target.value)}
-                /> */}
-
-                <Textarea
-                  placeholder="Description"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                />
-
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id="active"
-                    checked={isServiceActive}
-                    onCheckedChange={(checked) => setIsServiceActive(checked as boolean)}
-                  />
-                  <Label htmlFor="active" className="font-normal cursor-pointer">
-                    Active
-                  </Label>
-                </div>
-
-                <Button type="submit" disabled={ isSubmitting} className="w-full bg-primary hover:bg-primary/90 text-primary-foreground">
-                  {editingServiceId ? 'Update Service' : 'Add Service'}
-                </Button>
-
-                {editingServiceId && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full"
-                    onClick={resetServiceForm}
-                  >
-                    Cancel
-                  </Button>
-                )}
-              </form>
-            </CardContent>
+            <CardContent>{renderServiceForm('desktop')}</CardContent>
           </Card>
 
           {/* Services List */}
@@ -406,9 +436,21 @@ export default function ServicesPage() {
           </Card>
         </div>
 
-
+        {/* Mobile popup for add/edit */}
+        <Dialog
+          open={isDialogOpen && !isDesktop}
+          onOpenChange={(open) => {
+            if (!open) resetServiceForm()
+          }}
+        >
+          <DialogContent className="max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>{editingServiceId ? 'Edit Service' : 'Add Service'}</DialogTitle>
+            </DialogHeader>
+            {renderServiceForm('mobile')}
+          </DialogContent>
+        </Dialog>
       </main>
     </div>
   )
 }
-
